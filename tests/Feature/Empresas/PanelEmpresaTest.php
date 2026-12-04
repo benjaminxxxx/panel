@@ -313,6 +313,27 @@ class PanelEmpresaTest extends TestCase
         $this->assertSame(1520, $serie->correlativo);
     }
 
+    public function test_corregir_el_ultimo_numero_de_una_serie(): void
+    {
+        $usuario = User::factory()->create();
+        $empresa = $this->empresaDe($usuario);
+        $serie = Serie::create(['empresa_id' => $empresa->id, 'tipo_comprobante' => TipoComprobante::Factura, 'serie' => 'F001', 'correlativo' => 1]);
+
+        // Otro sistema ya emitió hasta el F001-250: el siguiente debe ser el 251.
+        Livewire::actingAs($usuario)->test(Series::class, ['empresa' => $empresa])
+            ->call('editar', $serie->id)
+            ->assertSet('nuevo_correlativo', 1)
+            ->set('nuevo_correlativo', -1)
+            ->call('guardarCorrelativo')
+            ->assertHasErrors('nuevo_correlativo')
+            ->set('nuevo_correlativo', 250)
+            ->call('guardarCorrelativo')
+            ->assertHasNoErrors()
+            ->assertSet('editando', null);
+
+        $this->assertSame(250, $serie->fresh()?->correlativo);
+    }
+
     public function test_token_generado_en_el_panel_funciona_en_la_api_y_se_puede_revocar(): void
     {
         $usuario = User::factory()->create();

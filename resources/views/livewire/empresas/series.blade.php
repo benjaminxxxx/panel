@@ -4,6 +4,7 @@
         <flux:text>
             La numeración la lleva este servicio, así varios sistemas pueden compartir una serie sin duplicar números.
             Lo emitido en modo prueba se numera aparte y no gasta los números reales.
+            Si otro sistema ya usó una serie, toca «Corregir número» y escribe el último que emitió: el siguiente saldrá con ese + 1.
         </flux:text>
     </div>
 
@@ -22,12 +23,29 @@
                     <flux:table.row :key="$item->id">
                         <flux:table.cell class="font-medium">{{ $item->serie }}</flux:table.cell>
                         <flux:table.cell>{{ $item->tipo_comprobante->nombre() }}</flux:table.cell>
-                        <flux:table.cell align="end">{{ $item->correlativo }}</flux:table.cell>
+                        <flux:table.cell align="end">
+                            @if ($editando === $item->id)
+                                <form wire:submit="guardarCorrelativo" class="ms-auto flex w-40 flex-col items-end gap-2">
+                                    <flux:input wire:model="nuevo_correlativo" type="number" min="0" size="sm" class="text-end" autofocus
+                                                aria-label="Último número emitido de {{ $item->serie }}" />
+                                    <flux:error name="nuevo_correlativo" />
+                                    <div class="flex gap-1">
+                                        <flux:button size="xs" variant="ghost" wire:click="cancelarEdicion">Cancelar</flux:button>
+                                        <flux:button size="xs" variant="primary" type="submit">Guardar</flux:button>
+                                    </div>
+                                </form>
+                            @else
+                                {{ $item->correlativo }}
+                            @endif
+                        </flux:table.cell>
                         <flux:table.cell align="end" class="text-zinc-500">{{ $item->correlativo_beta }}</flux:table.cell>
                         <flux:table.cell>
                             <flux:badge size="sm" :color="$item->activo ? 'green' : 'zinc'">{{ $item->activo ? 'Activa' : 'Inactiva' }}</flux:badge>
                         </flux:table.cell>
-                        <flux:table.cell align="end">
+                        <flux:table.cell align="end" class="space-x-1">
+                            @if ($editando !== $item->id)
+                                <flux:button size="sm" variant="ghost" wire:click="editar({{ $item->id }})">Corregir número</flux:button>
+                            @endif
                             <flux:button size="sm" variant="ghost" wire:click="alternar({{ $item->id }})">
                                 {{ $item->activo ? 'Desactivar' : 'Activar' }}
                             </flux:button>
