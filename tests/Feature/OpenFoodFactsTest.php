@@ -58,3 +58,25 @@ test('la importación masiva solo trae productos de panadería', function () {
         ->assertSuccessful();
     expect(CatalogoProducto::pluck('codigo_barras')->all())->toBe(['7751271024679']);
 });
+
+test('si la foto no bajó al importar, al escanear el producto se completa', function () {
+    $p = CatalogoProducto::create(['codigo_barras' => '7751271024679', 'nombre' => 'Leche Condensada Gloria', 'unidad' => 'NIU', 'fuente' => 'openfoodfacts']);
+
+    $r = $this->getJson('/api/v1/catalogo/codigo/7751271024679')->assertOk();
+
+    expect($p->fresh()->foto)->toBe('catalogo/off-7751271024679.jpg')
+        ->and($r->json('producto.foto'))->toContain("/api/v1/catalogo/{$p->id}/foto");
+    Storage::disk('local')->assertExists('catalogo/off-7751271024679.jpg');
+});
+
+test('el comando --fotos completa las fotos que faltan sin importar productos nuevos', function () {
+    CatalogoProducto::create(['codigo_barras' => '7751271024679', 'nombre' => 'Leche Condensada Gloria', 'unidad' => 'NIU', 'fuente' => 'openfoodfacts']);
+    CatalogoProducto::create(['codigo_barras' => '7759999999999', 'nombre' => 'Sin foto en OFF', 'unidad' => 'NIU', 'fuente' => 'openfoodfacts']);
+
+    $this->artisan('catalogo:openfoodfacts', ['--fotos' => true])
+        ->expectsOutputToContain('1 de 2 fotos completadas')
+        ->assertSuccessful();
+
+    expect(CatalogoProducto::where('codigo_barras', '7751271024679')->value('foto'))->toBe('catalogo/off-7751271024679.jpg')
+        ->and(CatalogoProducto::count())->toBe(2);
+});

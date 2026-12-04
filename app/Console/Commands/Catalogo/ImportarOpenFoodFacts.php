@@ -13,12 +13,16 @@ use Illuminate\Console\Command;
  * (categorías de config/catalogo.php). Los que ya están no se tocan. Respeta el límite de la
  * API (≈100 productos por minuto): una carga completa toma varios minutos.
  */
-#[Signature('catalogo:openfoodfacts {--categoria=* : Solo estas categorías de Open Food Facts (ej. en:milks)} {--max=1000 : Máximo de productos nuevos}')]
+#[Signature('catalogo:openfoodfacts {--categoria=* : Solo estas categorías de Open Food Facts (ej. en:milks)} {--max=1000 : Máximo de productos nuevos} {--fotos : No importa: solo vuelve a bajar las fotos que faltan}')]
 #[Description('Importa productos de panadería y pastelería de Open Food Facts (Perú) al catálogo')]
 class ImportarOpenFoodFacts extends Command
 {
     public function handle(OpenFoodFacts $off): int
     {
+        if ($this->option('fotos')) {
+            return $this->completarFotos($off);
+        }
+
         $categorias = $this->option('categoria') ?: array_keys((array) config('catalogo.categorias_panaderia'));
         $max = max(1, (int) $this->option('max'));
         $nuevos = 0;
@@ -47,6 +51,26 @@ class ImportarOpenFoodFacts extends Command
             }
         }
         $this->info("Listo: {$nuevos} productos nuevos en el catálogo. Fuente: Open Food Facts (ODbL).");
+
+        return self::SUCCESS;
+    }
+
+    /** Productos de Open Food Facts que quedaron sin foto (la descarga falló al importarlos). */
+    private function completarFotos(OpenFoodFacts $off): int
+    {
+        $sinFoto = CatalogoProducto::where('fuente', 'openfoodfacts')->whereNull('foto')->orderBy('id')->get();
+        $this->line("{$sinFoto->count()} productos sin foto…");
+        $completadas = 0;
+        foreach ($sinFoto as $producto) {
+            if ($off->completarFoto($producto)) {
+                $completadas++;
+                $this->info("  + {$producto->codigo_barras} {$producto->nombre}");
+            } else {
+                $this->warn("  - {$producto->codigo_barras} {$producto->nombre}: sin foto");
+            }
+            usleep(700_000); // límite de la API de Open Food Facts
+        }
+        $this->info("Listo: {$completadas} de {$sinFoto->count()} fotos completadas.");
 
         return self::SUCCESS;
     }

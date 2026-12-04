@@ -5,6 +5,7 @@ namespace App\Catalogo;
 use App\Models\CatalogoProducto;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -138,6 +139,11 @@ class OpenFoodFacts
     {
         $producto = CatalogoProducto::where('codigo_barras', $codigo)->where('activo', true)->first();
         if ($producto) {
+            // Si su foto no bajó al importarlo, se intenta de nuevo (como mucho una vez por hora).
+            if (! $producto->foto && Cache::add("catalogo:foto:{$codigo}", true, 3600)) {
+                $this->completarFoto($producto);
+            }
+
             return ['producto' => $producto, 'sugerencia' => null];
         }
         $datos = $this->producto($codigo);
@@ -148,6 +154,25 @@ class OpenFoodFacts
         return ['producto' => null, 'sugerencia' => $datos ? ['nombre' => $datos['nombre'], 'marca' => $datos['marca'], 'presentacion' => $datos['presentacion']] : null];
     }
 
+    /**
+     * Vuelve a bajar de Open Food Facts la foto de un producto que quedó sin ella (la descarga
+     * falló al importarlo). true = ahora tiene foto.
+     */
+    public function completarFoto(CatalogoProducto $producto): bool
+    {
+        if ($producto->foto || $producto->fuente !== 'openfoodfacts') {
+            return (bool) $producto->foto;
+        }
+        $datos = $this->producto($producto->codigo_barras);
+        $ruta = $datos ? $this->guardarFoto($producto->codigo_barras, $datos['foto_url']) : null;
+        if ($ruta === null) {
+            return false;
+        }
+        $producto->update(['foto' => $ruta]);
+
+        return true;
+    }
+
     /** Descarga la foto del producto al disco del panel (las panaderías la bajan de aquí). */
     private function guardarFoto(string $codigo, string $url): ?string
     {
@@ -155,11 +180,16 @@ class OpenFoodFacts
             return null;
         }
         try {
-            $r = $this->http()->get($url);
-        } catch (ConnectionException) {
+            // El servidor de imágenes a veces corta o limita: un par de reintentos antes de rendirse.
+            $r = $this->http()->retry(3, 1500, throw: false)->get($url);
+        } catch (ConnectionException $e) {
+            Log::warning('Open Food Facts: no bajó la foto', ['codigo' => $codigo, 'error' => $e->getMessage()]);
+
             return null;
         }
         if (! $r->successful() || ! str_starts_with((string) $r->header('Content-Type'), 'image/')) {
+            Log::warning('Open Food Facts: no bajó la foto', ['codigo' => $codigo, 'http' => $r->status()]);
+
             return null;
         }
         $ruta = "catalogo/off-{$codigo}.jpg";
