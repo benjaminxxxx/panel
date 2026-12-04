@@ -306,6 +306,49 @@ class EmisionApiTest extends TestCase
         $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/reenviar")->assertUnprocessable();
     }
 
+    public function test_descartar_numero_usado_por_otro_sistema_y_emitir_otro(): void
+    {
+        [, $token] = $this->empresa();
+
+        // Tras un timeout SUNAT pudo haberlo recibido: no se deja descartar.
+        $this->sunat->responder(EstadoComprobante::ErrorEnvio, 'HTTP', 'timeout');
+        $id = $this->withToken($token)->postJson('/api/v1/comprobantes', $this->factura())->json('id');
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/descartar")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('comprobante');
+
+        // SUNAT responde 1033: ese número ya lo usó otro sistema. Reenviar no lo arregla.
+        $this->sunat->responder(EstadoComprobante::ErrorEnvio, '1033', 'El comprobante fue registrado previamente con otros datos');
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/reenviar")->assertJsonPath('sunat.codigo', '1033');
+
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/descartar", ['motivo' => 'F001 lo usa otro sistema'])
+            ->assertOk()
+            ->assertJsonPath('estado', 'descartado')
+            ->assertJsonPath('valido', false);
+
+        // Ya no se reenvía (ni a mano ni el comando) y descartar de nuevo no cambia nada.
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/reenviar")->assertUnprocessable();
+        $this->travel(10)->minutes();
+        $this->artisan('facturacion:reenviar')->expectsOutputToContain('Procesados: 0');
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/descartar")->assertOk()->assertJsonPath('estado', 'descartado');
+
+        // La venta se emite otra vez con otra referencia: sale con el número siguiente.
+        $this->sunat->aceptar();
+        $this->withToken($token)->postJson('/api/v1/comprobantes', $this->factura(['referencia_externa' => 'venta-1-r1']))
+            ->assertCreated()
+            ->assertJsonPath('estado', 'aceptado')
+            ->assertJsonPath('numero', 'F001-2');
+    }
+
+    public function test_un_comprobante_aceptado_no_se_descarta(): void
+    {
+        [, $token] = $this->empresa();
+        $id = $this->withToken($token)->postJson('/api/v1/comprobantes', $this->factura())->json('id');
+
+        $this->withToken($token)->postJson("/api/v1/comprobantes/{$id}/descartar")->assertUnprocessable();
+        $this->assertSame(EstadoComprobante::Aceptado, Comprobante::firstOrFail()->estado);
+    }
+
     public function test_comando_reenviar_procesa_pendientes(): void
     {
         [, $token] = $this->empresa();

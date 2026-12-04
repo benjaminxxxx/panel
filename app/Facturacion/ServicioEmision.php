@@ -327,6 +327,42 @@ class ServicioEmision
         return $comprobante;
     }
 
+    /**
+     * Da de baja un comprobante que SUNAT no aceptó ni rechazó (excepción 0100-1999) y que reenviar
+     * no arregla: el caso típico es 1033, el número ya lo usó otro sistema de la empresa. Deja de
+     * reenviarse y el sistema emite la venta otra vez, con otra serie o tipo y otra referencia.
+     *
+     * Solo si SUNAT respondió con un código: tras un corte o timeout pudo haberlo aceptado, y
+     * descartarlo dejaría un comprobante válido sin seguimiento.
+     */
+    public function descartar(Comprobante $comprobante, ?string $motivo = null): Comprobante
+    {
+        return DB::transaction(function () use ($comprobante, $motivo) {
+            $comprobante = Comprobante::whereKey($comprobante->id)->lockForUpdate()->firstOrFail();
+
+            if ($comprobante->estado === EstadoComprobante::Descartado) {
+                return $comprobante;
+            }
+            if ($comprobante->estado !== EstadoComprobante::ErrorEnvio) {
+                throw new LogicException(match ($comprobante->estado) {
+                    EstadoComprobante::Pendiente => "El comprobante {$comprobante->numero()} aún no se envía a SUNAT: espere su respuesta antes de descartarlo.",
+                    default => "El comprobante {$comprobante->numero()} ya tiene respuesta definitiva ({$comprobante->estado->value}): no se puede descartar.",
+                });
+            }
+            if (! ctype_digit((string) $comprobante->sunat_codigo)) {
+                throw new LogicException("SUNAT aún no respondió sobre {$comprobante->numero()} (puede haberlo recibido): espere a que responda antes de descartarlo.");
+            }
+
+            $previo = "{$comprobante->sunat_codigo} {$comprobante->sunat_descripcion}";
+            $comprobante->update([
+                'estado' => EstadoComprobante::Descartado,
+                'sunat_descripcion' => mb_substr('Descartado por el sistema'.($motivo ? ": {$motivo}" : '')." (SUNAT: {$previo})", 0, 1000),
+            ]);
+
+            return $comprobante;
+        });
+    }
+
     public function disco(): Filesystem
     {
         return Storage::disk(config('facturacion.disco'));
@@ -456,7 +492,7 @@ class ServicioEmision
     private function verificarSaldoPorAcreditar(Comprobante $afectado, string $importe): void
     {
         $acreditado = Decimal::normalizar((string) $afectado->notasCredito()
-            ->where('estado', '!=', EstadoComprobante::Rechazado->value)
+            ->whereNotIn('estado', [EstadoComprobante::Rechazado->value, EstadoComprobante::Descartado->value])
             ->sum('total'));
 
         $saldo = Decimal::redondear(Decimal::restar($afectado->total, $acreditado));

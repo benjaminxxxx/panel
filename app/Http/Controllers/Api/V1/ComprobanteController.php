@@ -122,6 +122,24 @@ class ComprobanteController extends Controller
         return new ComprobanteResource($comprobante->load('empresa', 'items'));
     }
 
+    /**
+     * Da de baja un comprobante con error de SUNAT que reenviar no arregla (ej. 1033: el número
+     * ya lo usó otro sistema). El sistema luego emite la venta con otra serie o tipo y otra referencia.
+     */
+    public function descartar(Request $request, string $uuid): ComprobanteResource
+    {
+        $comprobante = $this->buscar($request, $uuid);
+        $motivo = $request->validate(['motivo' => ['nullable', 'string', 'max:250']])['motivo'] ?? null;
+
+        try {
+            $comprobante = $this->emision->descartar($comprobante, $motivo);
+        } catch (LogicException $e) {
+            throw ValidationException::withMessages(['comprobante' => [$e->getMessage()]]);
+        }
+
+        return new ComprobanteResource($comprobante->load('empresa', 'items'));
+    }
+
     public function xml(Request $request, string $uuid): Response
     {
         $comprobante = $this->buscar($request, $uuid);

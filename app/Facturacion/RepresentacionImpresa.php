@@ -109,6 +109,7 @@ class RepresentacionImpresa
             },
             'marcaAgua' => match (true) {
                 $comprobante->estado === EstadoComprobante::Rechazado => 'RECHAZADO POR SUNAT',
+                $comprobante->estado === EstadoComprobante::Descartado => 'DESCARTADO - SIN VALOR',
                 $comprobante->entorno === Entorno::Beta => 'PRUEBA - SIN VALOR',
                 default => null,
             },

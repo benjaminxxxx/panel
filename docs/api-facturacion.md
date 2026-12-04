@@ -79,6 +79,7 @@ El resultado ante SUNAT está en `estado`:
 | `rechazado` | SUNAT lo rechazó (2000-3999) | El comprobante no existe para SUNAT. Emitir uno nuevo corregido. |
 | `error_envio` | Sin respuesta válida (red, timeout) | Se reenvía solo cada 10 min con el mismo XML, o `POST /comprobantes/{id}/reenviar`. |
 | `pendiente` | Numerado, aún no enviado | Igual que `error_envio`. |
+| `descartado` | El sistema lo dio de baja sin que SUNAT lo aceptara | Nada: ya no se reenvía. Emitir la venta otra vez (otra `referencia_externa`). |
 
 `valido: true` equivale a `aceptado` u `observado`.
 
@@ -134,6 +135,10 @@ Cada serie lleva dos contadores: el real (producción) y el de modo prueba (beta
 
 - `GET /api/v1/comprobantes/{id}`: estado actual.
 - `POST /api/v1/comprobantes/{id}/reenviar`: solo para `pendiente` o `error_envio`.
+- `POST /api/v1/comprobantes/{id}/descartar` (`{"motivo": "opcional"}`): para un `error_envio` que reenviar no arregla, como
+  el `1033` (el número ya lo usó otro sistema de la empresa). Queda `descartado` y deja de reenviarse; luego se emite la venta
+  con otra serie, otro tipo o tras corregir el correlativo, con una `referencia_externa` nueva. Solo si SUNAT respondió con un
+  código: tras un timeout pudo haberlo aceptado (422). Un comprobante aceptado se anula con nota de crédito, no se descarta.
 - `GET /api/v1/comprobantes/{id}/xml`: XML firmado.
 - `GET /api/v1/comprobantes/{id}/cdr`: CDR (zip).
 - `GET /api/v1/comprobantes/{id}/pdf?formato=a4|ticket`: representación impresa con logo, QR y hash (ticket de 80 mm). En modo prueba lleva la marca "PRUEBA - SIN VALOR". Las URLs vienen en `archivos.pdf` y `archivos.ticket` de la respuesta.

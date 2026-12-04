@@ -21,6 +21,7 @@
                             \App\Facturacion\Core\Enums\EstadoComprobante::Aceptado => 'green',
                             \App\Facturacion\Core\Enums\EstadoComprobante::Observado => 'lime',
                             \App\Facturacion\Core\Enums\EstadoComprobante::Rechazado => 'red',
+                            \App\Facturacion\Core\Enums\EstadoComprobante::Descartado => 'zinc',
                             default => 'amber',
                         };
                     @endphp

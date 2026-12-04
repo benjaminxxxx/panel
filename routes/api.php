@@ -48,6 +48,7 @@ Route::prefix('v1')
         Route::post('comprobantes', [ComprobanteController::class, 'store'])->name('comprobantes.store');
         Route::get('comprobantes/{uuid}', [ComprobanteController::class, 'show'])->name('comprobantes.show');
         Route::post('comprobantes/{uuid}/reenviar', [ComprobanteController::class, 'reenviar'])->name('comprobantes.reenviar');
+        Route::post('comprobantes/{uuid}/descartar', [ComprobanteController::class, 'descartar'])->name('comprobantes.descartar');
         Route::post('comprobantes/{uuid}/nota-credito', [ComprobanteController::class, 'notaCredito'])->name('comprobantes.nota-credito');
         Route::post('comprobantes/{uuid}/nota-debito', [ComprobanteController::class, 'notaDebito'])->name('comprobantes.nota-debito');
         Route::get('comprobantes/{uuid}/xml', [ComprobanteController::class, 'xml'])->name('comprobantes.xml');
