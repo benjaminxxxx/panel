@@ -47,10 +47,24 @@ return [
         'en:herbal-teas' => 'Café e infusiones',
         'en:cocoa-and-its-products' => 'Café e infusiones',
         'en:breakfast-cereals' => 'Cereales',
-        'en:fruit-juices' => 'Bebidas',
-        'en:nectars' => 'Bebidas',
-        'en:sodas' => 'Bebidas',
-        'en:waters' => 'Bebidas',
+        // Bebidas: la tienda de la panadería vende gaseosas de todas las marcas y tamaños
+        // (Inca Kola, Coca-Cola, Pepsi, Guaraná…), energizantes, aguas y jugos.
+        'en:energy-drinks' => 'Energizantes',
+        'en:sports-drinks' => 'Rehidratantes',
+        'en:colas' => 'Gaseosas',
+        'en:sodas' => 'Gaseosas',
+        'en:carbonated-drinks' => 'Gaseosas',
+        'en:mineral-waters' => 'Aguas',
+        'en:spring-waters' => 'Aguas',
+        'en:flavoured-waters' => 'Aguas',
+        'en:waters' => 'Aguas',
+        'en:fruit-juices' => 'Jugos y néctares',
+        'en:nectars' => 'Jugos y néctares',
+        'en:juices-and-nectars' => 'Jugos y néctares',
+        'en:iced-teas' => 'Bebidas',
         'en:plant-based-milks' => 'Bebidas',
     ],
+
+    /* Categorías del catálogo que trae «catalogo:openfoodfacts --bebidas». */
+    'grupo_bebidas' => ['Gaseosas', 'Energizantes', 'Rehidratantes', 'Aguas', 'Jugos y néctares', 'Bebidas'],
 ];

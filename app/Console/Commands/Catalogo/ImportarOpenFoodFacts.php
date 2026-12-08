@@ -13,7 +13,7 @@ use Illuminate\Console\Command;
  * (categorías de config/catalogo.php). Los que ya están no se tocan. Respeta el límite de la
  * API (≈100 productos por minuto): una carga completa toma varios minutos.
  */
-#[Signature('catalogo:openfoodfacts {--categoria=* : Solo estas categorías de Open Food Facts (ej. en:milks)} {--max=1000 : Máximo de productos nuevos} {--fotos : No importa: solo vuelve a bajar las fotos que faltan}')]
+#[Signature('catalogo:openfoodfacts {--categoria=* : Solo estas categorías de Open Food Facts (ej. en:milks)} {--bebidas : Solo bebidas: gaseosas, energizantes, rehidratantes, aguas y jugos} {--max=1000 : Máximo de productos nuevos} {--fotos : No importa: solo vuelve a bajar las fotos que faltan}')]
 #[Description('Importa productos de panadería y pastelería de Open Food Facts (Perú) al catálogo')]
 class ImportarOpenFoodFacts extends Command
 {
@@ -23,7 +23,11 @@ class ImportarOpenFoodFacts extends Command
             return $this->completarFotos($off);
         }
 
-        $categorias = $this->option('categoria') ?: array_keys((array) config('catalogo.categorias_panaderia'));
+        $todas = (array) config('catalogo.categorias_panaderia');
+        if ($this->option('bebidas')) {
+            $todas = array_filter($todas, fn ($categoria) => in_array($categoria, (array) config('catalogo.grupo_bebidas'), true));
+        }
+        $categorias = $this->option('categoria') ?: array_keys($todas);
         $max = max(1, (int) $this->option('max'));
         $nuevos = 0;
         $vistos = [];

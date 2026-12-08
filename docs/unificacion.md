@@ -20,6 +20,7 @@ php artisan migrate --force
 php artisan versiones:sincronizar      # publica los instaladores que llegaron en distribucion/
 php artisan consultas:padron           # primera vez: importa el padrón reducido del RUC (varios minutos)
 php artisan catalogo:openfoodfacts     # opcional: carga productos de panadería de Perú desde Open Food Facts
+php artisan catalogo:openfoodfacts --bebidas  # gaseosas, energizantes, rehidratantes, aguas y jugos (con su código de barras)
 ```
 
 El programador (`php artisan schedule:run` cada minuto) reenvía comprobantes pendientes (10 min), sincroniza
