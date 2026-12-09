@@ -7,6 +7,7 @@ use App\Consultas\ConsultaSunat;
 use App\Facturacion\Core\Validacion\Ruc;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Consulta de RUC y DNI para llenar el nombre exacto del cliente (la factura lo exige).
@@ -25,14 +26,14 @@ class ConsultaController extends Controller
         return $this->responder(fn () => $this->consulta->ruc($ruc), 'No existe un contribuyente con ese RUC.');
     }
 
-    public function dni(string $dni): JsonResponse
+    public function dni(Request $request, string $dni): JsonResponse
     {
         if (! preg_match('/^\d{8}$/', $dni)) {
             return response()->json(['error' => 'El DNI tiene 8 números.'], 422);
         }
 
-        return $this->responder(fn () => $this->consulta->dni($dni),
-            'No se encontró el DNI. Escribe el nombre a mano (las fuentes públicas solo tienen a quienes tienen RUC).');
+        return $this->responder(fn () => $this->consulta->dni($dni, (string) $request->attributes->get('consultante', '')),
+            'No se encontró el DNI. Revisa el número o escribe el nombre a mano.');
     }
 
     /** @param  callable(): ?array<string, mixed>  $buscar */

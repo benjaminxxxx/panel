@@ -5,11 +5,12 @@ use App\Consultas\PadronRuc;
 use App\Models\Cliente;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
     Cache::flush();
-    config(['consultas.ruc_url' => '']); // sin relevo salvo en sus propias pruebas (no usar el del .env)
+    config(['consultas.ruc_url' => '', 'consultas.apiperu.token' => '']); // sin relevo ni apiperu salvo en sus propias pruebas (no usar el .env)
     $this->local = new Cliente(['aplicacion' => 'panaderia', 'nombre' => 'Panadería Rosa', 'codigo' => 'panaderia-rosa']);
     $this->local->nuevaClave('clave-pan');
     $this->local->save();
@@ -148,4 +149,69 @@ test('DNI con proveedor configurado (RENIEC)', function () {
     Http::fake(['proveedor.test/*' => Http::response(['first_name' => 'ANA MARIA', 'first_last_name' => 'QUISPE', 'second_last_name' => 'MAMANI'])]);
     $this->getJson('/api/v1/consultas/dni/12345678', ['Authorization' => 'Bearer clave-pan'])
         ->assertOk()->assertJson(['nombre_completo' => 'QUISPE MAMANI ANA MARIA', 'nombres' => 'ANA MARIA', 'fuente' => 'reniec']);
+});
+
+// ---------------------------------------------------------------- apiperu.pe
+
+function respuestaApiPeru(): array
+{
+    return ['success' => true, 'message' => 'exito', 'data' => [
+        'numero' => '27427864', 'nombre_completo' => 'CASTILLO TERRONES, JOSE PEDRO', 'nombres' => 'JOSE PEDRO',
+        'apellido_paterno' => 'CASTILLO', 'apellido_materno' => 'TERRONES', 'codigo_verificacion' => 7,
+    ]];
+}
+
+test('DNI en apiperu: se guarda y la siguiente consulta no gasta el plan', function () {
+    config(['consultas.apiperu.token' => 'llave-secreta', 'consultas.apiperu.url' => 'https://api.apiperu.pe/dni']);
+    Http::fake(['api.apiperu.pe/*' => Http::response(respuestaApiPeru())]);
+
+    $this->getJson('/api/v1/consultas/dni/27427864', ['Authorization' => 'Bearer clave-pan'])->assertOk()
+        ->assertJson(['nombre_completo' => 'CASTILLO TERRONES JOSE PEDRO', 'nombres' => 'JOSE PEDRO', 'apellido_paterno' => 'CASTILLO', 'fuente' => 'apiperu']);
+    Http::assertSent(fn (Request $r) => $r->method() === 'POST' && $r['dni'] === '27427864'
+        && $r->hasHeader('Authorization', 'Bearer llave-secreta'));
+
+    Cache::flush(); // aunque se borre la caché, queda en personas_dni
+    $this->getJson('/api/v1/consultas/dni/27427864', ['Authorization' => 'Bearer clave-pan'])->assertOk()
+        ->assertJson(['nombre_completo' => 'CASTILLO TERRONES JOSE PEDRO']);
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('consultas_externas', ['documento' => '27427864', 'resultado' => 'encontrado', 'consultante' => 'cliente:'.$this->local->id]);
+});
+
+test('el padrón local responde antes que apiperu', function () {
+    config(['consultas.apiperu.token' => 'llave-secreta']);
+    Http::fake();
+    app(PadronRuc::class)->importar(padronDePrueba());
+    $this->getJson('/api/v1/consultas/dni/48004836', ['Authorization' => 'Bearer clave-pan'])->assertOk()
+        ->assertJson(['nombre_completo' => 'SULCA BASILIO ROBERTO CARLOS']);
+    Http::assertNothingSent();
+});
+
+test('DNI inexistente en apiperu: 404 sin ir a SUNAT', function () {
+    config(['consultas.apiperu.token' => 'llave-secreta']);
+    Http::fake(['api.apiperu.pe/*' => Http::response(['success' => false, 'message' => 'No se encontraron resultados'], 404)]);
+    $this->getJson('/api/v1/consultas/dni/11111111', ['Authorization' => 'Bearer clave-pan'])->assertNotFound();
+    Http::assertSentCount(1);
+    $this->assertDatabaseHas('consultas_externas', ['documento' => '11111111', 'resultado' => 'no_existe']);
+});
+
+test('con el tope mensual alcanzado no se llama a apiperu', function () {
+    config(['consultas.apiperu.token' => 'llave-secreta', 'consultas.apiperu.limite_mes' => 2]);
+    DB::table('consultas_externas')->insert([
+        ['proveedor' => 'apiperu', 'documento' => '1', 'resultado' => 'encontrado', 'consultante' => '', 'created_at' => now()],
+        ['proveedor' => 'apiperu', 'documento' => '2', 'resultado' => 'encontrado', 'consultante' => '', 'created_at' => now()],
+    ]);
+    Http::fake(fn (Request $r) => str_contains($r->url(), 'apiperu') ? Http::response(respuestaApiPeru()) : Http::response('', 500));
+    $this->getJson('/api/v1/consultas/dni/27427864', ['Authorization' => 'Bearer clave-pan'])->assertNotFound();
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'apiperu'));
+});
+
+test('llave inválida de apiperu no se toma como DNI inexistente', function () {
+    config(['consultas.apiperu.token' => 'llave-mala']);
+    Http::fake(fn (Request $r) => str_contains($r->url(), 'apiperu')
+        ? Http::response(['success' => false, 'message' => 'Token inválido o no autenticado'], 404)
+        : Http::response('', 500));
+    $this->getJson('/api/v1/consultas/dni/27427864', ['Authorization' => 'Bearer clave-pan'])->assertNotFound();
+    $this->assertDatabaseHas('consultas_externas', ['documento' => '27427864', 'resultado' => 'error']);
+    // Siguió con las otras fuentes (SUNAT), no se quedó en «no existe».
+    Http::assertSent(fn (Request $r) => ! str_contains($r->url(), 'apiperu'));
 });

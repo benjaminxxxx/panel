@@ -33,7 +33,7 @@ use Illuminate\Support\Facades\Log;
  */
 class ConsultaSunat
 {
-    public function __construct(private readonly PadronRuc $padron) {}
+    public function __construct(private readonly PadronRuc $padron, private readonly ApiPeru $apiPeru) {}
 
     public const CONSULTA_RUC = 'https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/jcrS00Alias';
 
@@ -75,21 +75,58 @@ class ConsultaSunat
     }
 
     /**
-     * DNI: primero el proveedor configurado (RENIEC vía terceros, si hay token), luego el
-     * formulario de SUNAT y por último el padrón de RUC (personas con RUC 10).
+     * DNI, de lo gratis a lo pagado:
+     *   1. personas_dni: lo que ya se encontró antes (no cambia; se guarda para siempre);
+     *   2. padrón RUC local: quien tiene RUC 10 (nombre completo);
+     *   3. apiperu.pe (RENIEC, de pago con tope mensual) y, si hay, otro proveedor configurado;
+     *   4. solo si ningún proveedor pudo responder: las páginas de SUNAT (lentas y poco fiables).
+     * Si apiperu dice que el DNI no existe, no se sigue buscando.
      *
+     * @param  string  $consultante  quién pregunta (cliente:ID, empresa:ID): queda en consultas_externas
      * @return array<string, mixed>|null null = no se encontró en ninguna fuente
      */
-    public function dni(string $dni): ?array
+    public function dni(string $dni, string $consultante = ''): ?array
     {
+        $guardada = DB::table('personas_dni')->where('dni', $dni)->first();
+        if ($guardada) {
+            return $this->persona($dni, $guardada->nombres, $guardada->apellido_paterno, $guardada->apellido_materno, $guardada->fuente,
+                $guardada->nombre_completo);
+        }
         $clave = "consulta:dni:{$dni}";
         if (Cache::has($clave)) {
             return Cache::get($clave) ?: null;
         }
-        $datos = $this->dniProveedor($dni) ?? $this->dniPadronLocal($dni) ?? $this->dniSolicitante($dni) ?? $this->dniPadronRuc($dni);
+        $datos = $this->dniPadronLocal($dni);
+        if (! $datos) {
+            $externa = $this->apiPeru->dni($dni, $consultante);
+            if ($externa === false) {
+                Cache::put($clave, [], now()->addDays(1)); // no existe: no gastar otra consulta hoy
+
+                return null;
+            }
+            $datos = $externa
+                ? $this->guardarPersona($dni, $externa, ApiPeru::PROVEEDOR)
+                : ($this->dniProveedor($dni) ?? $this->dniSolicitante($dni) ?? $this->dniPadronRuc($dni));
+        }
         Cache::put($clave, $datos ?? [], $datos ? now()->addDays(30) : now()->addMinutes(10));
 
         return $datos;
+    }
+
+    /**
+     * @param  array<string, string>  $p
+     * @return array<string, string>
+     */
+    private function guardarPersona(string $dni, array $p, string $fuente): array
+    {
+        $persona = $this->persona($dni, $p['nombres'], $p['apellido_paterno'], $p['apellido_materno'], $fuente, $p['nombre_completo'] ?? '');
+        DB::table('personas_dni')->updateOrInsert(['dni' => $dni], [
+            'nombres' => $persona['nombres'], 'apellido_paterno' => $persona['apellido_paterno'],
+            'apellido_materno' => $persona['apellido_materno'], 'nombre_completo' => $persona['nombre_completo'],
+            'fuente' => $fuente, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return $persona;
     }
 
     // ---------------------------------------------------------------- Padrón
@@ -357,7 +394,8 @@ class ConsultaSunat
         $paterno = $j['apellidoPaterno'] ?? $j['apellido_paterno'] ?? $j['first_last_name'] ?? '';
         $materno = $j['apellidoMaterno'] ?? $j['apellido_materno'] ?? $j['second_last_name'] ?? '';
 
-        return $nombres ? $this->persona($dni, (string) $nombres, (string) $paterno, (string) $materno, 'reniec') : null;
+        return $nombres ? $this->guardarPersona($dni, ['nombres' => (string) $nombres, 'apellido_paterno' => (string) $paterno,
+            'apellido_materno' => (string) $materno], 'reniec') : null;
     }
 
     /**
@@ -407,15 +445,25 @@ class ConsultaSunat
     }
 
     /** @return array<string, string> */
-    private function persona(string $dni, string $nombres, string $paterno, string $materno, string $fuente): array
+    /**
+     * El nombre completo va como en SUNAT: «PATERNO MATERNO NOMBRES» (sin coma). $completo solo se usa
+     * si la fuente no separó nombres y apellidos.
+     *
+     * @return array<string, string>
+     */
+    private function persona(string $dni, string $nombres, string $paterno, string $materno, string $fuente, string $completo = ''): array
     {
         $nombres = trim($nombres);
         $paterno = trim($paterno);
         $materno = trim($materno);
+        $armado = trim((string) preg_replace('/\s+/', ' ', "{$paterno} {$materno} {$nombres}"));
+        if ($nombres === '' || $paterno === '') {
+            $armado = trim((string) preg_replace('/\s+/', ' ', str_replace(',', ' ', $completo))) ?: $armado;
+        }
 
         return [
             'dni' => $dni, 'nombres' => $nombres, 'apellido_paterno' => $paterno, 'apellido_materno' => $materno,
-            'nombre_completo' => trim(preg_replace('/\s+/', ' ', "{$paterno} {$materno} {$nombres}")), 'fuente' => $fuente,
+            'nombre_completo' => $armado, 'fuente' => $fuente,
         ];
     }
 

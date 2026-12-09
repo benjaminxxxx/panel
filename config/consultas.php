@@ -1,7 +1,17 @@
 <?php
 
 return [
-    // Proveedor de datos de RENIEC para DNI (opcional, de pago: Decolecta, apis.net.pe, etc.).
+    // apiperu.pe: nombres de RENIEC por DNI. La llave vive SOLO aquí (nunca llega a los locales):
+    // los programas de los locales preguntan al panel con su clave y el panel pregunta a apiperu.
+    // Antes de gastar una consulta se busca en personas_dni (lo ya encontrado) y en el padrón RUC.
+    'apiperu' => [
+        'token' => env('APIPERU_TOKEN', ''),
+        'url' => env('APIPERU_URL', 'https://api.apiperu.pe/dni'),
+        // Consultas por mes calendario (plan gratuito: 100). 0 = sin tope.
+        'limite_mes' => (int) env('APIPERU_LIMITE_MES', 100),
+    ],
+
+    // Otro proveedor de datos de RENIEC para DNI (opcional, de pago: Decolecta, apis.net.pe, etc.).
     // La URL lleva {dni}; el token va como "Authorization: Bearer". Sin esto, el DNI se busca en
     // SUNAT (solo encuentra a quienes tienen RUC).
     'dni_url' => env('CONSULTA_DNI_URL', ''),

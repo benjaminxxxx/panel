@@ -26,8 +26,13 @@ php artisan catalogo:openfoodfacts --bebidas  # gaseosas, energizantes, rehidrat
 El programador (`php artisan schedule:run` cada minuto) reenvía comprobantes pendientes (10 min), sincroniza
 `distribucion/` (5 min) y actualiza el padrón (domingos 03:00).
 
-`.env` nuevo: `APP_LOCALE=es`, `APP_TIMEZONE=America/Lima`, `GOOGLE_CLIENT_ID/SECRET` (de `factura`), y opcional
-`CONSULTA_DNI_URL` + `CONSULTA_DNI_TOKEN` (proveedor RENIEC de pago; sin él, el DNI solo se encuentra si tiene RUC 10).
+`.env` nuevo: `APP_LOCALE=es`, `APP_TIMEZONE=America/Lima`, `GOOGLE_CLIENT_ID/SECRET` (de `factura`), y para DNI
+`APIPERU_TOKEN` (apiperu.pe, RENIEC) con `APIPERU_LIMITE_MES` (tope mensual, 100 en el plan gratuito). La llave solo
+vive en el panel: los locales consultan `/api/v1/consultas/dni/{dni}` con su clave. Orden: el local busca primero en
+sus propios clientes; el panel, en `personas_dni` (lo ya encontrado, para siempre) y en el padrón RUC; recién entonces
+gasta una consulta de apiperu (registrada en `consultas_externas` con quién la pidió). Sin llave o con el tope
+alcanzado se usan las páginas de SUNAT (solo encuentran a quien tiene RUC 10). `CONSULTA_DNI_URL/TOKEN` sigue como
+proveedor alternativo opcional.
 
 ## Datos de `factura`
 

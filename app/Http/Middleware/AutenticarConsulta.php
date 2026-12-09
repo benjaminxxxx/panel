@@ -19,14 +19,21 @@ class AutenticarConsulta
     {
         $token = (string) ($request->bearerToken() ?: $request->query('token', ''));
         $general = (string) config('consultas.token');
-        $valido = $token !== '' && (
-            ($general !== '' && hash_equals($general, $token))
-            || Cliente::porClave($token) !== null
-            || EmpresaToken::buscarActivo($token) !== null
-        );
-        if (! $valido) {
+        $consultante = null;
+        if ($token !== '') {
+            if ($general !== '' && hash_equals($general, $token)) {
+                $consultante = 'general';
+            } elseif ($cliente = Cliente::porClave($token)) {
+                $consultante = 'cliente:'.$cliente->getKey();
+            } elseif ($empresa = EmpresaToken::buscarActivo($token)) {
+                $consultante = 'empresa:'.$empresa->empresa_id;
+            }
+        }
+        if ($consultante === null) {
             return response()->json(['error' => 'token inválido'], 401);
         }
+        // Las consultas pagadas (DNI en apiperu) quedan registradas con quién las pidió.
+        $request->attributes->set('consultante', $consultante);
 
         return $next($request);
     }
